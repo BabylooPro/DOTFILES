@@ -41,6 +41,35 @@ clear
 # TO CUSTOMIZE PROMPT, RUN  OR EDIT ~/.P10K.ZSH
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
 
+# GITSTATUSD CANNOT RESOLVE THE "C:/" LINKS OF WORKTREES CREATED BY GIT FOR WINDOWS (WSL ONLY)
+# GIT_DIR IS NOT EXPORTED, SO ONLY THE PROMPT USES THIS MIRROR OF THE REAL GIT DIRECTORY
+update_wsl_worktree_prompt() {
+  emulate -L zsh
+  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/wsl-worktree-prompt
+  [[ -z $GIT_DIR || $GIT_DIR == $cache/* ]] || return 0
+  unset GIT_DIR
+
+  local top=${PWD:A} link
+  while [[ $top == /mnt/[a-z]/* && ! -e $top/.git ]]; do top=${top:h}; done
+  [[ $top == /mnt/[a-z]/* && -f $top/.git ]] || return 0
+  link=${${"$(<$top/.git)"%$'\r'}#gitdir: }
+  [[ $link == [A-Za-z]:/* ]] || return 0
+
+  local admin=/mnt/${(L)link[1]}${link[3,-1]}
+  local mirror=$cache/${admin//\//%}
+  [[ -r $admin/HEAD ]] || return 0
+  if [[ ! -r $mirror/gitdir || $(<$mirror/gitdir) != $top/.git ]]; then
+    command mkdir -p $mirror
+    command ln -sfn $admin/{HEAD,index,config.worktree,logs,info,MERGE_HEAD,REVERT_HEAD,CHERRY_PICK_HEAD,BISECT_LOG,rebase-merge,rebase-apply} $mirror/
+    print -r -- ${admin:h:h} >| $mirror/commondir
+    print -r -- $top/.git >| $mirror/gitdir
+  fi
+  typeset -g GIT_DIR=$mirror
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook chpwd update_wsl_worktree_prompt
+update_wsl_worktree_prompt
+
 # KEYBINDINGS CONFIGURATION
 bindkey -e                                          # SET EMACS KEYBINDINGS MODE
 bindkey '^p' history-search-backward                # SEARCH COMMAND HISTORY BACKWARD (CTRL+P)
