@@ -1,0 +1,47 @@
+#!/bin/bash
+# RESOLVES THE "C:/" LINKS OF WORKTREES CREATED BY GIT FOR WINDOWS WITHOUT REWRITING THEM
+# INSTALL WITH: ln -s ~/DOTFILES/.config/git-wsl /usr/local/bin/git
+
+real=/usr/bin/git
+[[ -z $GIT_DIR && -z $GIT_WORK_TREE ]] || exec $real "$@"
+
+to_linux_path() {
+  local path=${1%$'\r'}
+  [[ $path =~ ^[A-Za-z]:[/\\] ]] || return 1
+  local drive=${path:0:1} rest=${path:2}
+  printf '/mnt/%s%s' "${drive,,}" "${rest//\\//}"
+}
+
+dir=$PWD args=("$@") i=0
+while ((i < $#)); do
+  case ${args[i]} in
+    -C) i=$((i + 1)); [[ ${args[i]} == /* ]] && dir=${args[i]} || dir+=/${args[i]};;
+    -c|--namespace|--config-env|--attr-source) i=$((i + 1));;
+    --git-dir*|--work-tree*|--bare) exec $real "$@";;
+    -*) ;;
+    *) break;;
+  esac
+  i=$((i + 1))
+done
+command=${args[i]} subcommand=${args[i+1]}
+case $command in ''|clone|init) exec $real "$@";; esac
+
+top=$(cd -P -- "$dir" 2>/dev/null && pwd)
+while [[ $top == /mnt/[a-z]/* && ! -e $top/.git ]]; do top=${top%/*}; done
+[[ $top == /mnt/[a-z]/* ]] || exec $real "$@"
+
+common=$top/.git
+if [[ -f $common ]] && gitdir=$(to_linux_path "$(sed 's/^gitdir: //' "$common")") && [[ -r $gitdir/HEAD ]]; then
+  export GIT_DIR=$gitdir GIT_WORK_TREE=$top
+  common=${gitdir%/worktrees/*}
+fi
+
+# WORKTREES CREATED ON WINDOWS LOOK DELETED FROM LINUX, SO PRUNING WOULD DESTROY THEM
+if [[ $command == worktree && $subcommand =~ ^(prune|repair)$ ]] && grep -qsE '^[A-Za-z]:' "$common"/worktrees/*/gitdir; then
+  echo "git-wsl: run 'git worktree $subcommand' from Windows, it would damage worktrees created there" >&2
+  exit 1
+fi
+
+config=(-c core.autocrlf=true -c gc.worktreePruneExpire=never)
+hooks=$(to_linux_path "$($real -C "$top" config --get core.hooksPath)") && config+=(-c core.hooksPath="$hooks")
+exec $real "${config[@]}" "$@"
