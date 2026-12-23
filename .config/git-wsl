@@ -1,0 +1,64 @@
+#!/bin/bash
+# git for WSL, usable in repositories managed by Git for Windows. Installed as /usr/local/bin/git.
+#
+# Worktrees created on Windows are linked with "C:/..." paths, which Linux git cannot resolve.
+# This resolves them on the fly and runs the real git with GIT_DIR/GIT_WORK_TREE set. The links
+# themselves are never rewritten, so Git for Windows keeps working.
+real=/usr/bin/git
+
+[[ -n $GIT_DIR || -n $GIT_WORK_TREE ]] && exec $real "$@"
+
+to_linux() { # C:\a\b or C:/a/b -> /mnt/c/a/b, in REPLY
+  REPLY=${1%$'\r'}
+  [[ $REPLY =~ ^[A-Za-z]:[/\\] ]] || return 1
+  local drive=${REPLY:0:1} rest=${REPLY:2}
+  REPLY=/mnt/${drive,,}${rest//\\//}
+}
+
+# Find the effective directory and the subcommand.
+dir=$PWD args=("$@") i=0
+while ((i < $#)); do
+  case ${args[i]} in
+    -C) i=$((i + 1)); d=${args[i]}; [[ $d == /* ]] && dir=$d || dir=$dir/$d;;
+    -c|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 1));;
+    --git-dir*|--work-tree*|--bare) exec $real "$@";;
+    -*) ;;
+    *) break;;
+  esac
+  i=$((i + 1))
+done
+cmd=${args[i]} sub=${args[i+1]}
+case $cmd in ''|clone|init|version|help) exec $real "$@";; esac
+
+top=$(cd -P -- "$dir" 2>/dev/null && pwd) || exec $real "$@"
+[[ $top == /mnt/[a-z]/* ]] || exec $real "$@"
+until [[ -e $top/.git ]]; do
+  top=${top%/*}
+  [[ $top == /mnt/[a-z]/* ]] || exec $real "$@"
+done
+
+gitdir=$top/.git linked=
+if [[ -f $gitdir ]]; then
+  IFS= read -r line <"$gitdir"
+  if to_linux "${line#gitdir: }" && [[ -r $REPLY/HEAD ]]; then
+    gitdir=$REPLY linked=1
+  fi
+fi
+
+# Seen from Linux, worktrees linked with Windows paths look deleted: pruning would destroy them.
+if [[ $cmd == worktree && ( $sub == prune || $sub == repair ) ]]; then
+  common=$gitdir
+  [[ -n $linked ]] && common=${gitdir%/worktrees/*}
+  if grep -qsE '^[A-Za-z]:' "$common"/worktrees/*/gitdir; then
+    echo "git-wsl: 'git worktree $sub' would damage worktrees created on Windows; run it from Windows." >&2
+    exit 1
+  fi
+fi
+
+[[ -n $linked ]] && export GIT_DIR=$gitdir GIT_WORK_TREE=$top
+
+# Hooks configured with a Windows path would silently be skipped.
+if to_linux "$($real -C "$top" config --get core.hooksPath 2>/dev/null)"; then
+  exec $real -c core.hooksPath="$REPLY" "$@"
+fi
+exec $real "$@"

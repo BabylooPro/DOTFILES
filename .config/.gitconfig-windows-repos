@@ -1,0 +1,6 @@
+# Included for repositories under /mnt/c, shared with Git for Windows.
+[core]
+	autocrlf = true
+[gc]
+	# Windows worktree paths look missing from WSL: never let gc remove them.
+	worktreePruneExpire = never
