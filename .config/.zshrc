@@ -41,6 +41,9 @@ clear
 # TO CUSTOMIZE PROMPT, RUN  OR EDIT ~/.P10K.ZSH
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
 
+# SHOW THE BRANCH OF WORKTREES CREATED BY GIT FOR WINDOWS (WSL ONLY)
+[[ ! -f ~/DOTFILES/.config/.wsl-worktree-prompt.zsh ]] || source ~/DOTFILES/.config/.wsl-worktree-prompt.zsh
+
 # KEYBINDINGS CONFIGURATION
 bindkey -e                                          # SET EMACS KEYBINDINGS MODE
 bindkey '^p' history-search-backward                # SEARCH COMMAND HISTORY BACKWARD (CTRL+P)
