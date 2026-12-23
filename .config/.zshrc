@@ -88,3 +88,4 @@ export DOTNET_CLI_UI_LANGUAGE=en-US
 
 # SHELL INTEGRATIONS
 eval "$(fzf --zsh)"
+export PATH="$HOME/.local/bin:$PATH"
